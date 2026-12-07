@@ -980,7 +980,7 @@ func (b *Builder) buildObject(ctx context.Context, a *Action) error {
 	// This is read by readGccgoArchive in cmd/internal/buildid/buildid.go.
 	if a.buildID != "" && cfg.BuildToolchainName == "gccgo" {
 		switch cfg.Goos {
-		case "aix", "android", "dragonfly", "freebsd", "illumos", "linux", "netbsd", "openbsd", "solaris":
+		case "aix", "android", "dragonfly", "freebsd", "illumos", "linux", "netbsd", "openbsd", "openharmony", "solaris":
 			asmfile, err := b.gccgoBuildIDFile(a)
 			if err != nil {
 				return err
@@ -4142,7 +4142,7 @@ func (b *Builder) dynimport(a *Action, objdir, cgoObjdir, importGo, cgoExe strin
 	dynobj := objdir + "_cgo_.o"
 
 	ldflags := cgoLDFLAGS
-	if (cfg.Goarch == "arm" && cfg.Goos == "linux") || cfg.Goos == "android" {
+	if (cfg.Goarch == "arm" && cfg.Goos == "linux") || cfg.Goos == "android" || cfg.Goos == "openharmony" {
 		if !slices.Contains(ldflags, "-no-pie") {
 			// we need to use -pie for Linux/ARM to get accurate imported sym (added in https://golang.org/cl/5989058)
 			// this seems to be outdated, but we don't want to break existing builds depending on this (Issue 45940)
@@ -4457,7 +4457,7 @@ func swigOneOutputs(file, objdir string, cxx bool) (outGo, outC string) {
 // systems that normally use gold or the GNU linker.
 func (b *Builder) disableBuildID(ldflags []string) []string {
 	switch cfg.Goos {
-	case "android", "dragonfly", "linux", "netbsd":
+	case "android", "dragonfly", "linux", "netbsd", "openharmony":
 		ldflags = append(ldflags, "-Wl,--build-id=none")
 	}
 	return ldflags

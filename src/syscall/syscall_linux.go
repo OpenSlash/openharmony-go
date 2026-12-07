@@ -163,7 +163,8 @@ func Faccessat(dirfd int, path string, mode uint32, flags int) (err error) {
 	// its seccomp policy [1] on any version of Android as of 2022-12-20.
 	//
 	// [1] https://cs.android.com/android/platform/superproject/+/master:bionic/libc/SECCOMP_BLOCKLIST_APP.TXT;l=4;drc=dbb8670dfdcc677f7e3b9262e93800fa14c4e417
-	if runtime.GOOS != "android" {
+	// OpenHarmony applications run under a similar seccomp policy.
+	if runtime.GOOS != "android" && runtime.GOOS != "openharmony" {
 		if err := faccessat2(dirfd, path, mode, flags); err != ENOSYS && err != EPERM {
 			return err
 		}

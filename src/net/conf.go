@@ -181,8 +181,9 @@ func goosPrefersCgo() bool {
 		return true
 
 	// DNS requests don't work on Android, so prefer the cgo resolver.
-	// Issue #10714.
-	case "android":
+	// Issue #10714. OpenHarmony applications have no resolv.conf either;
+	// the C library asks the system's DNS service.
+	case "android", "openharmony":
 		return true
 
 	default:
@@ -272,7 +273,7 @@ func (c *conf) lookupOrder(r *Resolver, hostname string) (ret hostLookupOrder, d
 
 	// On systems that don't use /etc/resolv.conf or /etc/nsswitch.conf, we are done.
 	switch c.goos {
-	case "windows", "plan9", "android", "ios":
+	case "windows", "plan9", "android", "ios", "openharmony":
 		return fallbackOrder, nil
 	}
 
