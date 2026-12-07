@@ -328,7 +328,7 @@ func matchCgoCond(cond string) bool {
 		case "unix":
 			return syslist.UnixOS[goos]
 		case "linux":
-			return goos == "linux" || goos == "android"
+			return goos == "linux" || goos == "android" || goos == "openharmony"
 		case "darwin":
 			return goos == "darwin" || goos == "ios"
 		case "solaris":

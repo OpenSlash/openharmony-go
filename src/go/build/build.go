@@ -1936,7 +1936,7 @@ func (ctxt *Context) eval(x constraint.Expr, allTags map[string]bool) bool {
 //	$GOOS
 //	$GOARCH
 //	ctxt.Compiler
-//	linux (if GOOS = android)
+//	linux (if GOOS = android or openharmony)
 //	solaris (if GOOS = illumos)
 //	darwin (if GOOS = ios)
 //	unix (if this is a Unix GOOS)
@@ -1956,7 +1956,7 @@ func (ctxt *Context) matchTag(name string, allTags map[string]bool) bool {
 	if name == ctxt.GOOS || name == ctxt.GOARCH || name == ctxt.Compiler {
 		return true
 	}
-	if ctxt.GOOS == "android" && name == "linux" {
+	if (ctxt.GOOS == "android" || ctxt.GOOS == "openharmony") && name == "linux" {
 		return true
 	}
 	if ctxt.GOOS == "illumos" && name == "solaris" {
@@ -1989,7 +1989,7 @@ func (ctxt *Context) matchTag(name string, allTags map[string]bool) bool {
 //	name_$(GOOS)_$(GOARCH)_test.*
 //
 // Exceptions:
-// if GOOS=android, then files with GOOS=linux are also matched.
+// if GOOS=android or GOOS=openharmony, then files with GOOS=linux are also matched.
 // if GOOS=illumos, then files with GOOS=solaris are also matched.
 // if GOOS=ios, then files with GOOS=darwin are also matched.
 func (ctxt *Context) goodOSArchFile(name string, allTags map[string]bool) bool {
