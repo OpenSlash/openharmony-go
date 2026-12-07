@@ -72,6 +72,9 @@ GLOBL no_lse_msg<>(SB), RODATA, $64
 #ifdef GOOS_linux
 #define ISA_REGS_READABLE
 #endif
+#ifdef GOOS_openharmony
+#define ISA_REGS_READABLE
+#endif
 #ifdef GOOS_freebsd
 #define ISA_REGS_READABLE
 #endif

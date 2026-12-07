@@ -9,6 +9,13 @@
 #include "tls_arm64.h"
 
 TEXT runtime·load_g(SB),NOSPLIT,$0
+#ifdef TLSG_IS_DESCRIPTOR
+	MOVB	runtime·iscgo(SB), R0
+	CBZ	R0, nocgo
+	// Tail call, so x_cgo_load_g returns straight to our caller.
+	MOVD	_cgo_load_g(SB), R27
+	B	(R27)
+#else
 #ifndef GOOS_darwin
 #ifndef GOOS_openbsd
 #ifndef GOOS_windows
@@ -25,11 +32,18 @@ TEXT runtime·load_g(SB),NOSPLIT,$0
 #endif
 	MOVD	runtime·tls_g(SB), R27
 	MOVD	(R0)(R27), g
+#endif
 
 nocgo:
 	RET
 
 TEXT runtime·save_g(SB),NOSPLIT,$0
+#ifdef TLSG_IS_DESCRIPTOR
+	MOVB	runtime·iscgo(SB), R0
+	CBZ	R0, nocgo
+	MOVD	_cgo_save_g(SB), R27
+	B	(R27)
+#else
 #ifndef GOOS_darwin
 #ifndef GOOS_openbsd
 #ifndef GOOS_windows
@@ -46,10 +60,16 @@ TEXT runtime·save_g(SB),NOSPLIT,$0
 #endif
 	MOVD	runtime·tls_g(SB), R27
 	MOVD	g, (R0)(R27)
+#endif
 
 nocgo:
 	RET
 
+#ifdef TLSG_IS_DESCRIPTOR
+// Unused: g lives in a C thread-local variable. Declared so code that
+// names tls_g still assembles, without emitting a static TLS block.
+GLOBL runtime·tls_g+0(SB), NOPTR, $8
+#else
 #ifdef TLSG_IS_VARIABLE
 #ifdef GOOS_android
 // Use the free TLS_SLOT_APP slot #2 on Android Q.
@@ -59,4 +79,5 @@ DATA runtime·tls_g+0(SB)/8, $16
 GLOBL runtime·tls_g+0(SB), NOPTR, $8
 #else
 GLOBL runtime·tls_g+0(SB), TLSBSS, $8
+#endif
 #endif

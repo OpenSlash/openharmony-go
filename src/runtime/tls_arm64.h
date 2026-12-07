@@ -9,6 +9,11 @@
 #ifdef GOOS_linux
 #define TLS_linux
 #endif
+#ifdef GOOS_openharmony
+#define TLS_linux
+// g is reached through a TLS descriptor, see runtime/cgo/gcc_openharmony_arm64.S.
+#define TLSG_IS_DESCRIPTOR
+#endif
 #ifdef TLS_linux
 #define MRS_TPIDR_R0 WORD $0xd53bd040 // MRS TPIDR_EL0, R0
 #endif
