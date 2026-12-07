@@ -1830,6 +1830,12 @@ func asmbElf(ctxt *Link) {
 					if interpreter == "" {
 						Exitf("ELF interpreter not set")
 					}
+				} else if buildcfg.GOOS == "openharmony" {
+					// OpenHarmony's C library is derived from musl.
+					interpreter = thearch.ELF.LinuxdynldMusl
+					if interpreter == "" {
+						Exitf("ELF interpreter not set")
+					}
 				} else {
 					interpreter = thearch.ELF.Linuxdynld
 					// If interpreter does not exist, try musl instead.

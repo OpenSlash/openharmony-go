@@ -19,6 +19,7 @@ const IsLinux = 0
 const IsNacl = 0
 const IsNetbsd = 0
 const IsOpenbsd = 0
+const IsOpenharmony = 0
 const IsPlan9 = 1
 const IsSolaris = 0
 const IsWasip1 = 0

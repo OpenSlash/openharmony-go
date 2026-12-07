@@ -42,7 +42,8 @@ func main() {
 		}
 		var tags []string
 		if target == "linux" {
-			tags = append(tags, "!android") // must explicitly exclude android for linux
+			tags = append(tags, "!android")     // must explicitly exclude android for linux
+			tags = append(tags, "!openharmony") // must explicitly exclude openharmony for linux
 		}
 		if target == "solaris" {
 			tags = append(tags, "!illumos") // must explicitly exclude illumos for solaris
