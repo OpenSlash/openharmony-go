@@ -154,7 +154,8 @@ var checkPidfdOnce = sync.OnceValue(checkPidfd)
 func checkPidfd() error {
 	// In Android version < 12, pidfd-related system calls are not allowed
 	// by seccomp and trigger the SIGSYS signal. See issue #69065.
-	if runtime.GOOS == "android" {
+	// OpenHarmony applications run under a similar seccomp policy.
+	if runtime.GOOS == "android" || runtime.GOOS == "openharmony" {
 		ignoreSIGSYS()
 		defer restoreSIGSYS()
 	}

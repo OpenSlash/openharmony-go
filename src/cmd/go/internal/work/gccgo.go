@@ -426,7 +426,7 @@ func (tools gccgoToolchain) link(b *Builder, root *Action, out, importcfg string
 		// On systems that normally use gold or the GNU linker,
 		// use the --build-id option to write a GNU build ID note.
 		switch cfg.Goos {
-		case "android", "dragonfly", "linux", "netbsd":
+		case "android", "dragonfly", "linux", "netbsd", "openharmony":
 			ldflags = append(ldflags, fmt.Sprintf("-Wl,--build-id=0x%x", root.buildID))
 		}
 	}

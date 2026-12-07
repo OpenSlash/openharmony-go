@@ -853,8 +853,9 @@ func (ctxt *Link) linksetup() {
 
 	// The Android Q linker started to complain about underalignment of the our TLS
 	// section. We don't actually use the section on android, so don't
-	// generate it.
-	if buildcfg.GOOS != "android" {
+	// generate it. Neither does openharmony, which reaches g through a TLS
+	// descriptor in runtime/cgo.
+	if buildcfg.GOOS != "android" && buildcfg.GOOS != "openharmony" {
 		tlsg := ctxt.loader.LookupOrCreateSym("runtime.tlsg", 0)
 		sb := ctxt.loader.MakeSymbolUpdater(tlsg)
 
