@@ -1,0 +1,32 @@
+name: Verify
+
+# Builds the toolchain and checks openharmony/arm64, c-shared included, on
+# every push to a maintained or porting branch. The sync workflow runs the
+# same checks on what it merges.
+on:
+  push:
+    branches:
+      - "openharmony.go1.*"
+      - "port/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: ./.github/actions/ohos-sdk
+      - run: sh .github/sync-upstream.sh verify

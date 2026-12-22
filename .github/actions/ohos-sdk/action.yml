@@ -1,0 +1,32 @@
+name: OpenHarmony native SDK
+description: Puts the public OpenHarmony native SDK (clang and sysroot) in OHOS_SDK.
+
+inputs:
+  version:
+    description: OpenHarmony release on repo.huaweicloud.com
+    default: 6.0-Release
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/ohos-sdk
+        key: ohos-native-linux-${{ inputs.version }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        URL: https://repo.huaweicloud.com/openharmony/os/${{ inputs.version }}/ohos-sdk-windows_linux-public.tar.gz
+        DIR: ${{ runner.temp }}/ohos-sdk
+      run: |
+        set -euo pipefail
+        # The archive holds every component for Windows and Linux; keep only
+        # the Linux native one, without storing the whole archive.
+        mkdir -p "$DIR/zip"
+        curl -fsSL --retry 3 "$URL" | tar -xz -C "$DIR/zip" --wildcards '*linux/native-linux-*.zip'
+        unzip -q "$(find "$DIR/zip" -name 'native-linux-*.zip' | head -n 1)" -d "$DIR"
+        rm -rf "$DIR/zip"
+        test -x "$DIR/native/llvm/bin/clang"
+    - shell: bash
+      run: echo "OHOS_SDK=${{ runner.temp }}/ohos-sdk/native" >> "$GITHUB_ENV"
