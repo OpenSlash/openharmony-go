@@ -39,7 +39,11 @@ report() {
   } | gh issue create --title "$1" --body-file -
 }
 
+# A fresh cache: patched toolchains keep the upstream version, so the default
+# cache would serve what an earlier build of the same version compiled.
 verify() {
+  GOCACHE=$(mktemp -d)
+  export GOCACHE
   (cd src && ./make.bash)
   (
     export PATH="$PWD/bin:$PATH" GOROOT="$PWD" GOTOOLCHAIN=local GOFLAGS=
@@ -52,7 +56,8 @@ verify() {
 }
 
 # What apps load: a cgo library using net, with a soname and TLS descriptors
-# (stock Go emits the initial-exec model, which dlopen cannot place).
+# (stock Go emits the initial-exec model, which dlopen cannot place). A library
+# links with undefined symbols by default and only fails to load: -z defs.
 cshared() {
   dir=$(mktemp -d)
   cat > "$dir/main.go" <<'GO'
@@ -72,7 +77,7 @@ GO
   printf 'module cshared\n' > "$dir/go.mod"
   cc="$OHOS_SDK/llvm/bin/clang --target=aarch64-linux-ohos --sysroot=$OHOS_SDK/sysroot"
   (cd "$dir" && GOOS=openharmony GOARCH=arm64 CGO_ENABLED=1 CC="$cc" \
-    go build -buildmode=c-shared -ldflags='-extldflags=-Wl,-soname,libcshared.so' -o libcshared.so .)
+    go build -buildmode=c-shared -ldflags='-extldflags=-Wl,-soname,libcshared.so,-z,defs' -o libcshared.so .)
   readelf="$OHOS_SDK/llvm/bin/llvm-readelf"
   "$readelf" -d "$dir/libcshared.so" | grep -q 'SONAME.*libcshared.so' || { echo "c-shared: no soname"; exit 1; }
   if "$readelf" -r "$dir/libcshared.so" | grep -q R_AARCH64_TLS_TPREL; then echo "c-shared: initial-exec TLS"; exit 1; fi
