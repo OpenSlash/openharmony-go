@@ -1,0 +1,39 @@
+name: Sync upstream Go
+
+# Daily: merge and verify every new upstream Go release on each
+# openharmony.go1.N branch, and port the patches to the next Go version.
+# See .github/sync-upstream.sh; conflicts and failures open issues.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: sync-upstream
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Sync
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The script switches branches, so it runs from a copy.
+          cp .github/sync-upstream.sh "$RUNNER_TEMP/"
+          sh "$RUNNER_TEMP/sync-upstream.sh" run

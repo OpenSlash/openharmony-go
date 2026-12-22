@@ -1,0 +1,139 @@
+#!/bin/sh
+# Follows every upstream Go release with the openharmony patches.
+#
+# Each maintained line, an openharmony.go1.N branch, takes every new upstream
+# go1.N.x in order: merge, verify, push, then tag and release go1.N.x-openharmony.
+# Each release candidate of the next Go version gets a trial port; its final
+# release is ported into a new openharmony.go1.N branch. Whatever does not
+# merge or build opens an issue and waits: while a "Sync ..." issue is open
+# that line stops, so close it once the release is merged by hand.
+#
+#   sync-upstream.sh run      what the scheduled workflow does
+#   sync-upstream.sh verify   build the toolchain in this checkout and check it
+#
+# Needs git, gh (GH_REPO, GH_TOKEN) and a Go to bootstrap from. Run a copy
+# from outside the checkout: it switches branches.
+set -eu
+upstream=${UPSTREAM:-https://github.com/golang/go.git}
+remote=${FORK_REMOTE:-origin}
+log=${RUNNER_TEMP:-/tmp}/sync-upstream.log
+
+minor_of() { printf %s "$1" | sed -E 's/^(go1\.[0-9]+).*/\1/'; }
+re() { printf %s "$1" | sed 's/\./\\./g'; }
+fetch_tag() { git fetch --quiet --no-tags --filter=blob:none "$upstream" "+refs/tags/$1:refs/tags/$1"; }
+has_issue() { # has_issue TITLE open|all
+  [ -n "$(gh issue list --state "$2" --search "in:title \"$1\"" --json title --jq ".[] | select(.title == \"$1\") | .title")" ]
+}
+
+# report TITLE NOTE: one issue per title, with the tail of the log.
+report() {
+  {
+    printf '%s\n\n' "$2"
+    [ -z "${GITHUB_RUN_ID:-}" ] || printf 'Run: %s/%s/actions/runs/%s\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+    echo '```'
+    tail -n 60 "$log"
+    echo '```'
+  } | gh issue create --title "$1" --body-file -
+}
+
+verify() {
+  (cd src && ./make.bash)
+  (
+    export PATH="$PWD/bin:$PATH" GOROOT="$PWD" GOTOOLCHAIN=local GOFLAGS=
+    GOOS=openharmony GOARCH=arm64 CGO_ENABLED=0 go build std
+    GOOS=openharmony GOARCH=arm64 CGO_ENABLED=0 go vet std
+    go test -short internal/platform go/build cmd/dist
+  )
+}
+
+publish() { # publish TAG BRANCH
+  git push --quiet "$remote" "HEAD:refs/heads/$2"
+  git tag -a "$1-openharmony" -m "$1 with GOOS=openharmony"
+  git push --quiet "$remote" "refs/tags/$1-openharmony"
+  gh release create "$1-openharmony" --verify-tag --title "$1-openharmony" --notes \
+    "Upstream [$1](https://go.dev/doc/devel/release#$1) with GOOS=openharmony.
+
+\`git clone -b $2 https://github.com/$GH_REPO openharmony-go && cd openharmony-go/src && ./make.bash\`"
+}
+
+tags=
+upstream_tags() {
+  [ -n "$tags" ] || tags=$(git ls-remote --tags --refs "$upstream" 'go1.*' | sed 's#.*refs/tags/##')
+  printf '%s\n' "$tags"
+}
+
+sync_line() { # sync_line BRANCH
+  git switch --quiet --force -C "$1" "$remote/$1"
+  current=$(head -n 1 VERSION)
+  patch=${current##*.}
+  for tag in $(upstream_tags | grep -E "^$(re "$(minor_of "$current")")\.[0-9]+$" | sort -t. -k3,3n); do
+    [ "${tag##*.}" -gt "$patch" ] || continue
+    title="Sync $tag into $1"
+    if has_issue "$title" open; then echo "$title: waiting on its issue"; return; fi
+    echo "== $title"
+    fetch_tag "$tag"
+    if ! git merge --no-edit -m "all: merge $tag into $1" "$tag" > "$log" 2>&1; then
+      git diff --name-only --diff-filter=U >> "$log"
+      git merge --abort
+      report "$title" "Merging $tag conflicts: merge it by hand, push $1, then close this issue."
+      return
+    fi
+    if ! verify >> "$log" 2>&1; then
+      git reset --quiet --hard "$remote/$1"
+      report "$title" "$tag merges but does not build: fix it on $1, then close this issue."
+      return
+    fi
+    publish "$tag" "$1"
+  done
+}
+
+port_next() { # port_next NEWEST-BRANCH
+  current=$(git show "$remote/$1:VERSION" | head -n 1)
+  next="go1.$(( $(minor_of "$current" | cut -d. -f2) + 1 ))"
+  final=$(upstream_tags | grep -xE "$(re "$next")\.0" || true)
+  tag=${final:-$(upstream_tags | grep -E "^$(re "$next")rc[0-9]+$" | sort -t c -k2,2n | tail -n 1)}
+  [ -n "$tag" ] || return 0
+  title="Port to $tag"
+  if has_issue "$title" all; then echo "$title: already tried"; return; fi
+  echo "== $title"
+  # Our commits, without CI files: the workflow token cannot push those, and
+  # the workflow runs from the default branch anyway.
+  fetch_tag "$current"
+  commits=$(git rev-list --reverse --no-merges "$current..$remote/$1" -- . ':(exclude).github')
+  fetch_tag "$tag"
+  git switch --quiet --force -C "port/$tag" "$tag"
+  : > "$log"
+  for c in $commits; do
+    if ! git cherry-pick -x "$c" >> "$log" 2>&1; then
+      git diff --name-only --diff-filter=U >> "$log"
+      git cherry-pick --abort
+      report "$title" "$(git log -1 --format='%h %s' "$c") does not apply to $tag: port the patches by hand$([ -z "$final" ] || echo " into openharmony.$next")."
+      return
+    fi
+  done
+  if ! verify >> "$log" 2>&1; then
+    report "$title" "The patches apply to $tag but it does not build."
+  elif [ -n "$final" ]; then
+    publish "$tag" "openharmony.$next"
+    report "$title" "Ported to openharmony.$next and released $tag-openharmony. Test c-shared on a device before moving to it."
+  else
+    report "$title" "The patches apply and build on $tag."
+  fi
+}
+
+cd "$(git rev-parse --show-toplevel)"
+case ${1:-} in
+run)
+  git fetch --quiet --prune "$remote" "+refs/heads/openharmony.go1.*:refs/remotes/$remote/openharmony.go1.*"
+  lines=$(git for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/openharmony.go1.*" | sort -t. -k3,3n)
+  for line in $lines; do sync_line "$line"; done
+  port_next "$(printf '%s\n' "$lines" | tail -n 1)"
+  ;;
+verify)
+  verify
+  ;;
+*)
+  echo "usage: sync-upstream.sh run|verify" >&2
+  exit 2
+  ;;
+esac
