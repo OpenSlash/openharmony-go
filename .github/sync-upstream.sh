@@ -4,7 +4,9 @@
 # Each maintained line, an openharmony.go1.N branch, takes every new upstream
 # go1.N.x in order: merge, verify, push, then tag and release go1.N.x-openharmony.
 # Each release candidate of the next Go version gets a trial port; its final
-# release is ported into a new openharmony.go1.N branch. Whatever does not
+# release is ported into a new openharmony.go1.N branch. A port/go1.N branch,
+# patches already ported by hand, is used instead of the newest line's, and a
+# trial that builds moves it to that release candidate. Whatever does not
 # merge or build opens an issue and waits: while a "Sync ..." issue is open
 # that line stops, so close it once the release is merged by hand.
 #
@@ -98,8 +100,13 @@ port_next() { # port_next NEWEST-BRANCH
   echo "== $title"
   # Our commits, without CI files: the workflow token cannot push those, and
   # the workflow runs from the default branch anyway.
+  from=$1
+  if git rev-parse --quiet --verify "refs/remotes/$remote/port/$next" > /dev/null; then
+    from=port/$next
+    current=$(git show "$remote/$from:VERSION" | head -n 1)
+  fi
   fetch_tag "$current"
-  commits=$(git rev-list --reverse --no-merges "$current..$remote/$1" -- . ':(exclude).github')
+  commits=$(git rev-list --reverse --no-merges "$current..$remote/$from" -- . ':(exclude).github')
   fetch_tag "$tag"
   git switch --quiet --force -C "port/$tag" "$tag"
   : > "$log"
@@ -117,14 +124,16 @@ port_next() { # port_next NEWEST-BRANCH
     publish "$tag" "openharmony.$next"
     report "$title" "Ported to openharmony.$next and released $tag-openharmony. Test c-shared on a device before moving to it."
   else
-    report "$title" "The patches apply and build on $tag."
+    git push --quiet --force "$remote" "HEAD:refs/heads/port/$next"
+    report "$title" "The patches apply and build on $tag; port/$next now holds them."
   fi
 }
 
 cd "$(git rev-parse --show-toplevel)"
 case ${1:-} in
 run)
-  git fetch --quiet --prune "$remote" "+refs/heads/openharmony.go1.*:refs/remotes/$remote/openharmony.go1.*"
+  git fetch --quiet --prune "$remote" "+refs/heads/openharmony.go1.*:refs/remotes/$remote/openharmony.go1.*" \
+    "+refs/heads/port/*:refs/remotes/$remote/port/*"
   lines=$(git for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/openharmony.go1.*" | sort -t. -k3,3n)
   for line in $lines; do sync_line "$line"; done
   port_next "$(printf '%s\n' "$lines" | tail -n 1)"
