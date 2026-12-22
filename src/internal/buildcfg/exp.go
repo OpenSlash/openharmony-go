@@ -78,6 +78,10 @@ func ParseGOEXPERIMENT(goos, goarch, goexp string) (*ExperimentFlags, error) {
 	// things like .debug_addr (needed for DWARF 5).
 	dwarf5Supported := (goos != "darwin" && goos != "ios" && goos != "aix")
 
+	// openharmony reaches g through a TLS descriptor set up by the C and
+	// assembly runtime/cgo, see runtime/cgo/gcc_openharmony_arm64.S.
+	runtimeCgoPuregoSupported := goos != "openharmony"
+
 	baseline := goexperiment.Flags{
 		RegabiWrappers:        regabiSupported,
 		RegabiArgs:            regabiSupported,
@@ -87,7 +91,7 @@ func ParseGOEXPERIMENT(goos, goarch, goexp string) (*ExperimentFlags, error) {
 		JSONv2:                true,
 		MapSplitGroup:         true,
 		GoListExportNewFormat: true,
-		RuntimeCgoPurego:      true,
+		RuntimeCgoPurego:      runtimeCgoPuregoSupported,
 		SIMDStable:            true,
 		TrimBuildCache:        true,
 	}
