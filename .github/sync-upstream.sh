@@ -4,17 +4,18 @@
 # Each maintained line, an openharmony.go1.N branch, takes every new upstream
 # go1.N.x in order: merge, verify, push, then tag and release go1.N.x-openharmony.
 # Each release candidate of the next Go version gets a trial port; its final
-# release is ported into a new openharmony.go1.N branch. A port/go1.N branch,
-# patches already ported by hand, is used instead of the newest line's, and a
-# trial that builds moves it to that release candidate. Whatever does not
+# release is ported into a new openharmony.go1.N branch. Once a port/go1.N
+# branch holds patches ported by hand, each later release is merged into it
+# instead, and the final release becomes openharmony.go1.N. Whatever does not
 # merge or build opens an issue and waits: while a "Sync ..." issue is open
 # that line stops, so close it once the release is merged by hand.
 #
 #   sync-upstream.sh run      what the scheduled workflow does
 #   sync-upstream.sh verify   build the toolchain in this checkout and check it
 #
-# Needs git, gh (GH_REPO, GH_TOKEN) and a Go to bootstrap from. Run a copy
-# from outside the checkout: it switches branches.
+# Needs git, gh (GH_REPO, GH_TOKEN) and a Go to bootstrap from; verify also
+# links a c-shared library when OHOS_SDK names the OpenHarmony native SDK.
+# Run a copy from outside the checkout: it switches branches.
 set -eu
 upstream=${UPSTREAM:-https://github.com/golang/go.git}
 remote=${FORK_REMOTE:-origin}
@@ -45,7 +46,38 @@ verify() {
     GOOS=openharmony GOARCH=arm64 CGO_ENABLED=0 go build std
     GOOS=openharmony GOARCH=arm64 CGO_ENABLED=0 go vet std
     go test -short internal/platform go/build cmd/dist
+    [ -n "${OHOS_SDK:-}" ] || { echo "OHOS_SDK not set: c-shared not checked"; exit 0; }
+    cshared
   )
+}
+
+# What apps load: a cgo library using net, with a soname and TLS descriptors
+# (stock Go emits the initial-exec model, which dlopen cannot place).
+cshared() {
+  dir=$(mktemp -d)
+  cat > "$dir/main.go" <<'GO'
+package main
+
+import "C"
+import "net"
+
+//export Lookup
+func Lookup() C.int {
+	addrs, _ := net.LookupHost("localhost")
+	return C.int(len(addrs))
+}
+
+func main() {}
+GO
+  printf 'module cshared\n' > "$dir/go.mod"
+  cc="$OHOS_SDK/llvm/bin/clang --target=aarch64-linux-ohos --sysroot=$OHOS_SDK/sysroot"
+  (cd "$dir" && GOOS=openharmony GOARCH=arm64 CGO_ENABLED=1 CC="$cc" \
+    go build -buildmode=c-shared -ldflags='-extldflags=-Wl,-soname,libcshared.so' -o libcshared.so .)
+  readelf="$OHOS_SDK/llvm/bin/llvm-readelf"
+  "$readelf" -d "$dir/libcshared.so" | grep -q 'SONAME.*libcshared.so' || { echo "c-shared: no soname"; exit 1; }
+  if "$readelf" -r "$dir/libcshared.so" | grep -q R_AARCH64_TLS_TPREL; then echo "c-shared: initial-exec TLS"; exit 1; fi
+  echo "c-shared: ok"
+  rm -rf "$dir"
 }
 
 publish() { # publish TAG BRANCH
@@ -98,33 +130,38 @@ port_next() { # port_next NEWEST-BRANCH
   title="Port to $tag"
   if has_issue "$title" all; then echo "$title: already tried"; return; fi
   echo "== $title"
-  # Our commits, without CI files: the workflow token cannot push those, and
-  # the workflow runs from the default branch anyway.
-  from=$1
-  if git rev-parse --quiet --verify "refs/remotes/$remote/port/$next" > /dev/null; then
-    from=port/$next
-    current=$(git show "$remote/$from:VERSION" | head -n 1)
-  fi
-  fetch_tag "$current"
-  commits=$(git rev-list --reverse --no-merges "$current..$remote/$from" -- . ':(exclude).github')
   fetch_tag "$tag"
-  git switch --quiet --force -C "port/$tag" "$tag"
   : > "$log"
-  for c in $commits; do
-    if ! git cherry-pick -x "$c" >> "$log" 2>&1; then
+  if git rev-parse --quiet --verify "refs/remotes/$remote/port/$next" > /dev/null; then
+    git switch --quiet --force -C "port/$next" "$remote/port/$next"
+    if ! git merge --no-edit -m "all: merge $tag into port/$next" "$tag" >> "$log" 2>&1; then
       git diff --name-only --diff-filter=U >> "$log"
-      git cherry-pick --abort
-      report "$title" "$(git log -1 --format='%h %s' "$c") does not apply to $tag: port the patches by hand$([ -z "$final" ] || echo " into openharmony.$next")."
+      git merge --abort
+      report "$title" "Merging $tag into port/$next conflicts: merge it by hand and push port/$next."
       return
     fi
-  done
+  else
+    # Our commits, without CI files, which the workflow token cannot push.
+    # Port by hand once, into port/$next with .github, to get CI there.
+    fetch_tag "$current"
+    commits=$(git rev-list --reverse --no-merges "$current..$remote/$1" -- . ':(exclude).github')
+    git switch --quiet --force -C "port/$next" "$tag"
+    for c in $commits; do
+      if ! git cherry-pick -x "$c" >> "$log" 2>&1; then
+        git diff --name-only --diff-filter=U >> "$log"
+        git cherry-pick --abort
+        report "$title" "$(git log -1 --format='%h %s' "$c") does not apply to $tag: port the patches by hand into port/$next (with .github from $1) and push it."
+        return
+      fi
+    done
+  fi
   if ! verify >> "$log" 2>&1; then
     report "$title" "The patches apply to $tag but it does not build."
   elif [ -n "$final" ]; then
     publish "$tag" "openharmony.$next"
     report "$title" "Ported to openharmony.$next and released $tag-openharmony. Test c-shared on a device before moving to it."
   else
-    git push --quiet --force "$remote" "HEAD:refs/heads/port/$next"
+    git push --quiet "$remote" "HEAD:refs/heads/port/$next"
     report "$title" "The patches apply and build on $tag; port/$next now holds them."
   fi
 }
