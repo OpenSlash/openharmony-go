@@ -2,12 +2,13 @@
 # Follows every upstream Go release with the openharmony patches.
 #
 # Each maintained line, an openharmony.go1.N branch, takes every new upstream
-# go1.N.x in order: merge, verify, push, then tag and release go1.N.x-openharmony.
+# go1.N.x in order: merge, verify, run the tests on OpenHarmony, push, then tag
+# and release go1.N.x-openharmony.
 # Each release candidate of the next Go version gets a trial port; its final
 # release is ported into a new openharmony.go1.N branch. Once a port/go1.N
 # branch holds patches ported by hand, each later release is merged into it
 # instead, and the final release becomes openharmony.go1.N. Whatever does not
-# merge or build opens an issue and waits: while a "Sync ..." issue is open
+# merge, build or pass opens an issue and waits: while a "Sync ..." issue is open
 # that line stops, so close it once the release is merged by hand.
 #
 #   sync-upstream.sh run      what the scheduled workflow does
@@ -21,6 +22,7 @@ set -eu
 upstream=${UPSTREAM:-https://github.com/golang/go.git}
 remote=${FORK_REMOTE:-origin}
 log=${RUNNER_TEMP:-/tmp}/sync-upstream.log
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 
 minor_of() { printf %s "$1" | sed -E 's/^(go1\.[0-9]+).*/\1/'; }
 re() { printf %s "$1" | sed 's/\./\\./g'; }
@@ -123,6 +125,39 @@ C
   $cc -o "$out/load" "$out/load.c"
 }
 
+# In a script of its own: in "if ! verify" the shell would ignore set -e, and
+# with it every failure but the last command's.
+verified() { sh "$self" verify >> "$log" 2>&1; }
+
+# passes TAG: runs the Verify workflow, whose tests need an arm64 machine, on
+# HEAD through a temporary branch.
+passes() {
+  if [ ! -f .github/workflows/verify.yml ]; then
+    echo "not tested on OpenHarmony: this branch has no .github, copy it from a maintained branch" >> "$log"
+    return 1
+  fi
+  sha=$(git rev-parse HEAD)
+  git push --quiet --force "$remote" "HEAD:refs/heads/sync/$1" &&
+    gh workflow run verify.yml --ref "sync/$1" >> "$log" 2>&1 || return 1
+  id= tries=0
+  while [ -z "$id" ] && [ $tries -lt 30 ]; do
+    sleep 10
+    tries=$((tries + 1))
+    id=$(gh run list --workflow verify.yml --event workflow_dispatch --commit "$sha" --limit 1 --json databaseId --jq '.[].databaseId') || id=
+  done
+  result=1
+  if [ -z "$id" ]; then
+    echo "the Verify run for $sha did not start" >> "$log"
+  elif gh run watch "$id" --exit-status --interval 30 > /dev/null 2>&1; then
+    result=0
+  else
+    gh run view "$id" --log-failed 2>&1 | cut -f 3- | cut -c 1-300 >> "$log" || true
+    echo "Verify failed: $(gh run view "$id" --json url --jq .url)" >> "$log"
+  fi
+  git push --quiet "$remote" --delete "refs/heads/sync/$1" || true
+  return $result
+}
+
 publish() { # publish TAG BRANCH
   git push --quiet "$remote" "HEAD:refs/heads/$2"
   git tag -a "$1-openharmony" -m "$1 with GOOS=openharmony"
@@ -155,9 +190,14 @@ sync_line() { # sync_line BRANCH
       report "$title" "Merging $tag conflicts: merge it by hand, push $1, then close this issue."
       return
     fi
-    if ! verify >> "$log" 2>&1; then
+    if ! verified; then
       git reset --quiet --hard "$remote/$1"
       report "$title" "$tag merges but does not build: fix it on $1, then close this issue."
+      return
+    fi
+    if ! passes "$tag"; then
+      git reset --quiet --hard "$remote/$1"
+      report "$title" "$tag builds but does not pass the tests on OpenHarmony: fix it on $1, then close this issue."
       return
     fi
     publish "$tag" "$1"
@@ -198,8 +238,10 @@ port_next() { # port_next NEWEST-BRANCH
       fi
     done
   fi
-  if ! verify >> "$log" 2>&1; then
+  if ! verified; then
     report "$title" "The patches apply to $tag but it does not build."
+  elif { [ -n "$final" ] || [ -f .github/workflows/verify.yml ]; } && ! passes "$tag"; then
+    report "$title" "The patches apply and build on $tag, but the tests on OpenHarmony do not pass."
   elif [ -n "$final" ]; then
     publish "$tag" "openharmony.$next"
     report "$title" "Ported to openharmony.$next and released $tag-openharmony. Test c-shared on a device before moving to it."
