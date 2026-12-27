@@ -1675,6 +1675,8 @@ func TestChdirAndGetwd(t *testing.T) {
 	switch runtime.GOOS {
 	case "android":
 		dirs = []string{"/system/bin"}
+	case "openharmony":
+		dirs = []string{"/", "/tmp"} // /usr/bin is missing or a symlink
 	case "plan9":
 		dirs = []string{"/", "/usr"}
 	case "ios", "windows", "wasip1":
