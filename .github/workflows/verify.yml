@@ -1,8 +1,9 @@
 name: Verify
 
 # Builds the toolchain and checks openharmony/arm64, c-shared included, on
-# every push to a maintained or porting branch. The sync workflow runs the
-# same checks on what it merges.
+# every push to a maintained or porting branch, then runs standard library
+# tests and the c-shared library on OpenHarmony's own C library. The sync
+# workflow runs the build checks on what it merges.
 on:
   push:
     branches:
@@ -30,3 +31,27 @@ jobs:
           cache: false
       - uses: ./.github/actions/ohos-sdk
       - run: sh .github/sync-upstream.sh verify
+      - run: sh .github/sync-upstream.sh tests "$RUNNER_TEMP/tests"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests
+          retention-days: 1
+
+  run:
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      # https://github.com/OpenSlash/openharmony-rootfs, tag 7.0
+      IMAGE: ghcr.io/openslash/openharmony-rootfs@sha256:48655f8b0587e8743dc6d9d518b524f4ad9d144670876e18a657237e22d1f1c2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests
+      # Mounted where it was built: runtime tests read their own source.
+      - run: >-
+          docker run --rm -v "$PWD:$PWD" -v "$RUNNER_TEMP/tests:/tests" -e GOROOT="$PWD"
+          "$IMAGE" sh "$PWD/.github/run-tests.sh" /tests

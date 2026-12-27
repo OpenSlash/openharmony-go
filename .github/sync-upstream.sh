@@ -12,6 +12,7 @@
 #
 #   sync-upstream.sh run      what the scheduled workflow does
 #   sync-upstream.sh verify   build the toolchain in this checkout and check it
+#   sync-upstream.sh tests DIR   then build what run-tests.sh runs on OpenHarmony
 #
 # Needs git, gh (GH_REPO, GH_TOKEN) and a Go to bootstrap from; verify also
 # links a c-shared library when OHOS_SDK names the OpenHarmony native SDK.
@@ -58,6 +59,7 @@ verify() {
 # What apps load: a cgo library using net, with a soname and TLS descriptors
 # (stock Go emits the initial-exec model, which dlopen cannot place). A library
 # links with undefined symbols by default and only fails to load: -z defs.
+# cshared [DIR]: keeps the library in DIR.
 cshared() {
   dir=$(mktemp -d)
   cat > "$dir/main.go" <<'GO'
@@ -82,7 +84,43 @@ GO
   "$readelf" -d "$dir/libcshared.so" | grep -q 'SONAME.*libcshared.so' || { echo "c-shared: no soname"; exit 1; }
   if "$readelf" -r "$dir/libcshared.so" | grep -q R_AARCH64_TLS_TPREL; then echo "c-shared: initial-exec TLS"; exit 1; fi
   echo "c-shared: ok"
+  [ -z "${1:-}" ] || cp "$dir/libcshared.so" "$1/"
   rm -rf "$dir"
+}
+
+# The SDK's clang runs on x86-64 only, so an arm64 machine gets the binaries:
+# standard library tests, with cgo as apps have it and without, and a program
+# that loads the c-shared library.
+packages="runtime sync sync/atomic syscall time os os/exec os/signal net net/http crypto/tls"
+tests() { # tests DIR
+  mkdir -p "$1/cgo" "$1/nocgo"
+  out=$(cd "$1" && pwd)
+  export PATH="$PWD/bin:$PATH" GOROOT="$PWD" GOTOOLCHAIN=local GOFLAGS=
+  cc="$OHOS_SDK/llvm/bin/clang --target=aarch64-linux-ohos --sysroot=$OHOS_SDK/sysroot"
+  for p in $packages; do
+    name=$(printf %s "$p" | tr / _).test
+    GOOS=openharmony GOARCH=arm64 CGO_ENABLED=1 CC="$cc" go test -c -o "$out/cgo/$name" "$p"
+    GOOS=openharmony GOARCH=arm64 CGO_ENABLED=0 go test -c -o "$out/nocgo/$name" "$p"
+    echo "$p $name" >> "$out/packages"
+  done
+  cshared "$out"
+  cat > "$out/load.c" <<'C'
+#include <dlfcn.h>
+#include <stdio.h>
+
+int main(int argc, char **argv) {
+	void *lib = argc > 1 ? dlopen(argv[1], RTLD_NOW) : NULL;
+	int (*lookup)(void) = lib ? (int (*)(void))dlsym(lib, "Lookup") : NULL;
+	if (!lookup) {
+		fprintf(stderr, "c-shared: %s\n", dlerror());
+		return 1;
+	}
+	int n = lookup();
+	printf("c-shared: loaded, localhost has %d address(es)\n", n);
+	return n > 0 ? 0 : 1;
+}
+C
+  $cc -o "$out/load" "$out/load.c"
 }
 
 publish() { # publish TAG BRANCH
@@ -183,8 +221,11 @@ run)
 verify)
   verify
   ;;
+tests)
+  tests "${2:?tests needs a directory}"
+  ;;
 *)
-  echo "usage: sync-upstream.sh run|verify" >&2
+  echo "usage: sync-upstream.sh run|verify|tests DIR" >&2
   exit 2
   ;;
 esac
