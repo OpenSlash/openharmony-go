@@ -3,7 +3,7 @@ name: Verify
 # Builds the toolchain and checks openharmony/arm64, c-shared included, on
 # every push to a maintained or porting branch, then runs standard library
 # tests and the c-shared library on OpenHarmony's own C library. The sync
-# workflow runs the build checks on what it merges.
+# workflow starts it on what it merged, before a release.
 on:
   push:
     branches:

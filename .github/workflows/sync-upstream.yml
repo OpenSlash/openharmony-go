@@ -1,6 +1,6 @@
 name: Sync upstream Go
 
-# Daily: merge and verify every new upstream Go release on each
+# Daily: merge and test every new upstream Go release on each
 # openharmony.go1.N branch, and port the patches to the next Go version.
 # See .github/sync-upstream.sh; conflicts and failures open issues.
 on:
@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write # starts Verify on what it merged
   contents: write
   issues: write
 
