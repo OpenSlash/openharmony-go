@@ -1641,6 +1641,12 @@ func (ctxt *Link) hostlink() {
 		return argv
 	}
 
+	if buildcfg.GOOS == "openharmony" {
+		// lld leaves the targets of RELA relocations out of the data, but
+		// elffips reads the FIPS section bounds there.
+		argv = append(argv, "-Wl,--apply-dynamic-relocs")
+	}
+
 	switch ctxt.BuildMode {
 	case BuildModeExe:
 		if ctxt.HeadType == objabi.Hdarwin {
